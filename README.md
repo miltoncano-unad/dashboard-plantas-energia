@@ -6,7 +6,7 @@ El análisis usa la Global Power Plant Database (versión 1.3.0) del World Resou
 
 El tablero no es un análisis nuevo: muestra los mismos datos y conclusiones de la Tarea 3, con filtros por país, fuente de energía y capacidad para que cada persona explore la parte que le interesa.
 
-**Dashboard publicado:** [ENLACE_STREAMLIT]
+**Dashboard publicado:** https://plantas-energia-milton.streamlit.app
 
 ![Captura del dashboard](captura_dashboard.png)
 

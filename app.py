@@ -27,6 +27,20 @@ def cargar_datos():
     return df
 
 
+@st.cache_data
+def prueba_carbon_gas(df):
+    carbon = df.loc[df["primary_fuel"] == "Coal", "capacity_mw"]
+    gas = df.loc[df["primary_fuel"] == "Gas", "capacity_mw"]
+    t, p = stats.ttest_ind(carbon, gas, equal_var=False)
+    return carbon.mean(), gas.mean(), len(carbon), len(gas), t, p
+
+
+def fmt(x, dec=1):
+    # Formato colombiano: punto para miles y coma para decimales
+    texto = f"{x:,.{dec}f}"
+    return texto.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
 df = cargar_datos()
 
 st.title("⚡ Plantas de generación eléctrica en el mundo")
@@ -42,10 +56,12 @@ with st.sidebar:
     paises = ["Todos los países"] + sorted(df["country_long"].unique())
     pais = st.selectbox("País", paises)
     fuentes = st.multiselect("Fuente de energía", sorted(df["fuente"].unique()),
-                             default=sorted(df["fuente"].unique()))
+                             placeholder="Todas las fuentes")
+    if not fuentes:
+        fuentes = sorted(df["fuente"].unique())
     cap_min, cap_max = st.slider("Capacidad de la planta (MW)", 0, 2000, (0, 2000), step=10,
-                                 help="El tope 2.000 incluye también las plantas más grandes.")
-    st.caption("1 MW (megavatio) alcanza, más o menos, para unas 800 viviendas.")
+                                 help="Si deja el tope en 2.000, también se incluyen las plantas de más de 2.000 MW.")
+    st.caption("1 MW (megavatio) alcanza, más o menos, para unas 800 viviendas. 1 GW (gigavatio) son 1.000 MW.")
 
 filtro = df["fuente"].isin(fuentes) & (df["capacity_mw"] >= cap_min)
 if cap_max < 2000:
@@ -66,10 +82,10 @@ with tab1:
     st.subheader("Exploración de datos")
     c1, c2, c3, c4, c5 = st.columns(5)
     c1.metric("Plantas", f"{len(dff):,}".replace(",", "."))
-    c2.metric("Capacidad media", f"{dff['capacity_mw'].mean():,.1f} MW")
-    c3.metric("Desviación estándar", f"{dff['capacity_mw'].std():,.1f} MW")
-    c4.metric("Capacidad mediana", f"{dff['capacity_mw'].median():,.1f} MW")
-    c5.metric("Capacidad total", f"{dff['capacity_mw'].sum() / 1000:,.0f} GW".replace(",", "."))
+    c2.metric("Capacidad media", f"{fmt(dff['capacity_mw'].mean())} MW")
+    c3.metric("Desviación estándar", f"{fmt(dff['capacity_mw'].std())} MW")
+    c4.metric("Capacidad mediana", f"{fmt(dff['capacity_mw'].median())} MW")
+    c5.metric("Capacidad total", f"{fmt(dff['capacity_mw'].sum() / 1000, 0)} GW")
     st.caption("La mediana es el valor de la planta que queda en la mitad: la mitad de las plantas son más pequeñas "
                "y la otra mitad más grandes. Cuando la media es mucho mayor que la mediana, hay unas pocas plantas "
                "muy grandes que suben el promedio.")
@@ -78,7 +94,11 @@ with tab1:
         "name": "Planta", "country_long": "País", "fuente": "Fuente", "capacity_mw": "Capacidad (MW)",
         "commissioning_year": "Año de entrada", "estimated_generation_gwh_2017": "Generación estimada 2017 (GWh)"})
     st.dataframe(tabla.sort_values("Capacidad (MW)", ascending=False), width="stretch",
-                 hide_index=True, height=380)
+                 hide_index=True, height=380,
+                 column_config={"Año de entrada": st.column_config.NumberColumn(format="%d"),
+                                "Generación estimada 2017 (GWh)": st.column_config.NumberColumn(format="%.0f")})
+    st.download_button("Descargar estas plantas (CSV)", tabla.to_csv(index=False).encode("utf-8"),
+                       file_name="plantas_filtradas.csv", mime="text/csv")
 
 # ---------------- Visualizaciones ----------------
 sns.set_theme(style="whitegrid")
@@ -129,7 +149,7 @@ with tab2:
         fig, ax = plt.subplots(figsize=(6, 4))
         if len(sub) > 0:
             sns.scatterplot(data=sub.sample(min(len(sub), 5000), random_state=1), x="capacity_mw",
-                            y="estimated_generation_gwh_2017", hue="fuente", s=10, alpha=0.6, ax=ax, legend=False)
+                            y="estimated_generation_gwh_2017", s=10, alpha=0.4, color="#2a6f97", ax=ax)
             ax.set_xscale("log")
             ax.set_yscale("log")
         ax.set_title("Capacidad instalada frente a energía producida (2017)")
@@ -147,27 +167,26 @@ with tab3:
     st.markdown("**Pregunta:** ¿las plantas de carbón son, en promedio, más grandes que las de gas?")
     st.markdown("En la Tarea 3 se usó la prueba t de Welch, que compara los promedios de dos grupos "
                 "sin suponer que los dos grupos tienen la misma variación.")
-    carbon = df.loc[df["primary_fuel"] == "Coal", "capacity_mw"]
-    gas = df.loc[df["primary_fuel"] == "Gas", "capacity_mw"]
-    t, p = stats.ttest_ind(carbon, gas, equal_var=False)
+    media_carbon, media_gas, n_carbon, n_gas, t, p = prueba_carbon_gas(df)
     r1, r2, r3 = st.columns(3)
-    r1.metric("Promedio carbón", f"{carbon.mean():,.0f} MW")
-    r2.metric("Promedio gas", f"{gas.mean():,.0f} MW")
+    r1.metric("Promedio carbón", f"{fmt(media_carbon, 0)} MW")
+    r2.metric("Promedio gas", f"{fmt(media_gas, 0)} MW")
     r3.metric("Resultado de la prueba", "Diferencia real" if p < 0.05 else "Sin diferencia clara")
     st.info(
-        f"Una planta de carbón tiene en promedio unos {carbon.mean():,.0f} MW y una de gas unos {gas.mean():,.0f} MW, "
+        f"Una planta de carbón tiene en promedio unos {fmt(media_carbon, 0)} MW y una de gas unos {fmt(media_gas, 0)} MW, "
         "más del doble. La prueba indica que una diferencia tan grande no se explica por azar: "
         "las plantas de carbón del mundo son de verdad más grandes que las de gas. "
         "Esto no quiere decir que el carbón sea mejor; refleja que se construyen como grandes centrales "
         "mientras que muchas plantas de gas son medianas o pequeñas."
     )
     with st.expander("Ver detalle técnico"):
-        st.write(f"t de Welch = {t:.2f}; valor p = {p:.1e}; n carbón = {len(carbon)}, n gas = {len(gas)}. "
+        st.write(f"t de Welch = {fmt(t, 2)}; valor p = {p:.1e}; n carbón = {n_carbon}, n gas = {n_gas}. "
                  "Este resultado usa todo el conjunto de datos y no cambia con los filtros.")
 
 # ---------------- Hallazgos ----------------
 with tab4:
     st.subheader("Hallazgos")
+    st.caption("Esta sección resume el análisis completo y no cambia con los filtros.")
     st.markdown("""
 #### ¿Qué analicé?
 Una base de datos pública con casi 35.000 plantas que producen electricidad en 167 países. Para cada planta se
@@ -179,9 +198,12 @@ cuánta energía produjo en 2017.
   plantas superan los 1.000 MW y entre ellas reúnen más de la mitad de toda la capacidad del mundo.
 - El carbón y el gas juntos concentran cerca del 60 % de la capacidad, aunque las plantas solares son las más numerosas.
 - Las plantas de carbón son, en promedio, más del doble de grandes que las de gas.
-- Las plantas más grandes suelen producir más energía, algo que se ve en el gráfico de abajo. Que las dos cosas
-  vayan juntas no prueba que una cause la otra; en esta base, buena parte de la producción es una estimación
-  hecha a partir del tamaño.
+- Las plantas con más capacidad instalada aparecen casi siempre con más energía producida. Hay que leerlo con
+  cuidado: para la mayoría de las plantas la producción no fue medida, sino calculada a partir del tamaño y del
+  tipo de fuente, así que la relación tan estrecha sale en parte de ese cálculo. En las plantas que sí reportaron
+  su producción real la relación también es fuerte, pero hay más diferencias entre una y otra. Que vayan juntas
+  no demuestra que agrandar una planta haga que produzca más; eso depende también del sol, el viento, el agua
+  o el combustible disponible.
 
 #### ¿Qué significa?
 La electricidad del mundo depende de pocas centrales muy grandes, y la mayoría funcionan con carbón o gas.
